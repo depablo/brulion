@@ -26,7 +26,9 @@ import pl.brulion.data.childKey
 import pl.brulion.data.db.BrulionDatabase
 import pl.brulion.data.db.FeedEntryEntity
 import pl.brulion.data.db.FeedKind
+import pl.brulion.data.triage.triageFor
 import pl.brulion.librus.nowSeconds
+import pl.brulion.librus.schoolToday
 import pl.brulion.ui.MainActivity
 
 /**
@@ -63,13 +65,28 @@ class InstantNotifier(
         if (shown.isEmpty() || !canNotify()) return@withLock
 
         val profiles = accounts.allProfiles.first()
+        val urgent = if (settings.triageEnabled.value) {
+            val today = schoolToday()
+            shown.filter { db.triageFor(it, profiles)?.urgentOn(today) == true }.map { it.id }.toSet()
+        } else {
+            emptySet()
+        }
         for ((child, entries) in shown.groupBy { it.childKey }) {
             val profile = profiles.firstOrNull { childKey(it) == child } ?: continue
-            show(child, profile.id, profile.studentName.substringBefore(' '), entries, parent = profile.isParent)
+            // Urgent ones first, so they are the line seen on a collapsed notification.
+            val ordered = entries.sortedBy { if (it.id in urgent) 0 else 1 }
+            show(child, profile.id, profile.studentName.substringBefore(' '), ordered, parent = profile.isParent, urgent = urgent)
         }
     }
 
-    private fun show(child: String, profileId: Long, name: String, entries: List<FeedEntryEntity>, parent: Boolean) {
+    private fun show(
+        child: String,
+        profileId: Long,
+        name: String,
+        entries: List<FeedEntryEntity>,
+        parent: Boolean,
+        urgent: Set<Long> = emptySet(),
+    ) {
         createChannel()
         val intent = MainActivity.openIntent(context, "instant", child)
             .putExtra(MainActivity.EXTRA_PROFILE_ID, profileId)
@@ -78,8 +95,12 @@ class InstantNotifier(
         val pending = PendingIntent.getActivity(
             context, child.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val lines = entries.map { listOfNotNull(it.title, it.detail?.takeIf { d -> d.isNotBlank() }).joinToString(" · ") }
-        val title = if (entries.size == 1) name else context.getString(R.string.instant_title, name, entries.size)
+        val lines = entries.map { entry ->
+            val line = listOfNotNull(entry.title, entry.detail?.takeIf { d -> d.isNotBlank() }).joinToString(" · ")
+            if (entry.id in urgent) context.getString(R.string.instant_urgent_line, line) else line
+        }
+        val plainTitle = if (entries.size == 1) name else context.getString(R.string.instant_title, name, entries.size)
+        val title = if (entries.any { it.id in urgent }) context.getString(R.string.instant_urgent_title, plainTitle) else plainTitle
         val motivations = entries.map { if (settings.motivationEnabled.value) GradeMotivation.forEntry(it, parent) else null }
         // A grade gets an encouraging line under it; InboxStyle has one line per entry, so that needs BigTextStyle.
         val style = if (motivations.all { it == null }) {

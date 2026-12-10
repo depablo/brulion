@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,10 +55,12 @@ import pl.brulion.data.school.schoolHours
 import pl.brulion.data.school.todayContent
 import pl.brulion.data.summary.syncProblem
 import pl.brulion.data.sync.SyncController
+import pl.brulion.data.triage.triage
 import pl.brulion.librus.schoolTimeNow
 import pl.brulion.ui.common.GradeChip
 import pl.brulion.ui.common.NewBadge
 import pl.brulion.ui.common.SectionCard
+import pl.brulion.ui.common.UrgentBadge
 import pl.brulion.ui.common.appContainer
 import pl.brulion.ui.common.formatLong
 import pl.brulion.ui.common.formatRelative
@@ -106,6 +109,21 @@ fun TodayTab(
     val announcements by remember(profileId) { container.announcements.observe(profileId).map { it.visible } }
         .collectAsStateWithLifecycle(emptyList())
 
+    // Triage only needs the unread messages and the announcements the screen shows.
+    val triageEnabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
+    val inbox by remember(profileId) { db.messageDao().observeInbox(profileId) }.collectAsStateWithLifecycle(emptyList())
+    val bodies by remember(profileId) { db.messageDao().observeBodies(profileId) }.collectAsStateWithLifecycle(emptyList())
+    val urgentMessages = remember(inbox, bodies, profiles, triageEnabled, today) {
+        if (!triageEnabled) return@remember emptySet()
+        val bodyOf = bodies.associate { it.messageId to it.body }
+        inbox.filter { it.message.readAt == null && it.triage(profile, profiles, bodyOf[it.message.id]).urgentOn(today) }
+            .map { it.message.id }.toSet()
+    }
+    val urgentAnnouncements = remember(announcements, profile, triageEnabled, today) {
+        if (!triageEnabled) emptySet()
+        else announcements.filter { it.triage(profile).urgentOn(today) }.map { it.id }.toSet()
+    }
+
     val content = todayContent(
         lessons, messages, grades, events, announcements,
         today = today,
@@ -113,7 +131,7 @@ fun TodayTab(
         nowTime = schoolTimeNow(),
     )
     val lessonDay = content.lessonDay
-    val unread = content.unread
+    val unread = content.unread.sortedBy { if (it.id in urgentMessages) 0 else 1 }
     val recentGrades = content.recentGrades
     val upcoming = content.upcoming
     val recentAnnouncements = content.announcements
@@ -158,16 +176,16 @@ fun TodayTab(
 
         // A parent wants to know what happened, a student what's coming.
         if (profile.isParent) {
-            unreadSection(unread, onShowMessages, onOpenMessage)
+            unreadSection(unread, urgentMessages, onShowMessages, onOpenMessage)
             gradesSection(recentGrades, onShowGrades)
             changesSection(changes, today, onShowTimetable)
             upcomingSection(upcoming, onShowEvents)
-            announcementsSection(recentAnnouncements, onShowAnnouncements)
+            announcementsSection(recentAnnouncements, urgentAnnouncements, onShowAnnouncements)
         } else {
             lessonsSection(lessonDay, events, today, onShowTimetable)
             upcomingSection(upcoming, onShowEvents)
-            unreadSection(unread, onShowMessages, onOpenMessage)
-            announcementsSection(recentAnnouncements, onShowAnnouncements)
+            unreadSection(unread, urgentMessages, onShowMessages, onOpenMessage)
+            announcementsSection(recentAnnouncements, urgentAnnouncements, onShowAnnouncements)
         }
 
         if (content.isQuiet(profile.isParent)) {
@@ -275,6 +293,7 @@ private fun LazyListScope.changesSection(changes: List<TimetableLessonEntity>, t
 
 private fun LazyListScope.unreadSection(
     unread: List<MessageEntity>,
+    urgent: Set<Long>,
     onShowMessages: () -> Unit,
     onOpenMessage: (Long) -> Unit,
 ) {
@@ -286,7 +305,7 @@ private fun LazyListScope.unreadSection(
             action = stringResource(R.string.today_more),
             onAction = onShowMessages,
         ) {
-            unread.take(3).forEach { message -> CompactMessage(message, Modifier.clickable { onOpenMessage(message.id) }) }
+            unread.take(3).forEach { message -> CompactMessage(message, message.id in urgent, Modifier.clickable { onOpenMessage(message.id) }) }
         }
     }
 }
@@ -319,7 +338,11 @@ private fun LazyListScope.upcomingSection(events: List<EventEntity>, onShowEvent
     }
 }
 
-private fun LazyListScope.announcementsSection(announcements: List<AnnouncementEntity>, onShowAnnouncements: () -> Unit) {
+private fun LazyListScope.announcementsSection(
+    announcements: List<AnnouncementEntity>,
+    urgent: Set<String>,
+    onShowAnnouncements: () -> Unit,
+) {
     if (announcements.isEmpty()) return
     item {
         SectionCard(
@@ -328,13 +351,13 @@ private fun LazyListScope.announcementsSection(announcements: List<AnnouncementE
             action = stringResource(R.string.today_more),
             onAction = onShowAnnouncements,
         ) {
-            announcements.forEach { CompactAnnouncement(it, Modifier.clickable(onClick = onShowAnnouncements)) }
+            announcements.forEach { CompactAnnouncement(it, it.id in urgent, Modifier.clickable(onClick = onShowAnnouncements)) }
         }
     }
 }
 
 @Composable
-private fun CompactMessage(message: MessageEntity, modifier: Modifier = Modifier) {
+private fun CompactMessage(message: MessageEntity, urgent: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -345,6 +368,7 @@ private fun CompactMessage(message: MessageEntity, modifier: Modifier = Modifier
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (urgent) UrgentBadge(Modifier.padding(horizontal = 8.dp))
             Text(formatTimestamp(message.sentAt), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
         Text(message.subject, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -371,15 +395,19 @@ private fun RecentGrade(grade: GradeEntity) {
 }
 
 @Composable
-private fun CompactAnnouncement(announcement: AnnouncementEntity, modifier: Modifier = Modifier) {
+private fun CompactAnnouncement(announcement: AnnouncementEntity, urgent: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
-        Text(
-            text = announcement.subject,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = announcement.subject,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (urgent) UrgentBadge(Modifier.padding(start = 8.dp))
+        }
         Text(
             text = listOfNotNull(announcement.authorName, formatTimestamp(announcement.addedAt)).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,

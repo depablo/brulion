@@ -1,7 +1,11 @@
 package pl.brulion.data.triage
 
+import kotlinx.coroutines.flow.first
 import pl.brulion.data.childKey
 import pl.brulion.data.db.AnnouncementEntity
+import pl.brulion.data.db.BrulionDatabase
+import pl.brulion.data.db.FeedEntryEntity
+import pl.brulion.data.db.FeedKind
 import pl.brulion.data.db.InboxMessage
 import pl.brulion.data.db.ProfileEntity
 import pl.brulion.librus.MessageHtml
@@ -48,3 +52,21 @@ fun AnnouncementEntity.triage(profile: ProfileEntity): Triage.Verdict = Triage.c
     ),
     ZoneId.systemDefault(),
 )
+
+/**
+ * [Triage] for the message or announcement behind a feed entry; null for other kinds or when the
+ * record is gone. Used where only the feed is at hand, such as notifications.
+ */
+suspend fun BrulionDatabase.triageFor(entry: FeedEntryEntity, profiles: List<ProfileEntity>): Triage.Verdict? {
+    val profile = profiles.firstOrNull { it.id == entry.profileId } ?: return null
+    return when (entry.kind) {
+        FeedKind.MESSAGE -> {
+            val id = entry.targetId ?: return null
+            val message = messageDao().observeInboxMessage(profile.id, id).first() ?: return null
+            message.triage(profile, profiles, messageDao().observeBody(profile.id, id).first()?.body)
+        }
+        FeedKind.ANNOUNCEMENT ->
+            announcementDao().observeAll(profile.id).first().firstOrNull { it.id == entry.refKey }?.triage(profile)
+        else -> null
+    }
+}
