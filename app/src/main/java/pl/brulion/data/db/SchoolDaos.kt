@@ -238,6 +238,27 @@ interface MessageDao {
     @Query("DELETE FROM message_attachments WHERE profileId = :profileId AND messageId NOT IN (SELECT id FROM messages WHERE profileId = :profileId)")
     suspend fun deleteOrphanAttachments(profileId: Long)
 
+    @Query("DELETE FROM prefetched_unread WHERE profileId = :profileId AND messageId NOT IN (SELECT id FROM messages WHERE profileId = :profileId)")
+    suspend fun deleteOrphanPrefetched(profileId: Long)
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insertPrefetched(row: PrefetchedUnreadEntity)
+
+    /** Opened on this device: no longer unread in Brulion. */
+    @Query("DELETE FROM prefetched_unread WHERE profileId = :profileId AND messageId = :messageId")
+    suspend fun clearPrefetched(profileId: Long, messageId: Long)
+
+    /** Unread in Librus, sent since [since], so not fetched yet. */
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND readAt IS NULL AND sentAt >= :since ORDER BY sentAt DESC")
+    suspend fun unreadInLibrus(profileId: Long, since: Long): List<MessageEntity>
+
+    /** Stores a fetched-while-unread message, keeping it unread in Brulion. */
+    @Transaction
+    suspend fun savePrefetched(body: MessageBodyEntity, attachments: List<MessageAttachmentEntity>, fetchedAt: Long) {
+        insertPrefetched(PrefetchedUnreadEntity(body.profileId, body.messageId, fetchedAt))
+        saveDetails(body, attachments, readAt = null)
+    }
+
     /**
      * Stores the newest page of the inbox and keeps older messages. Only stored messages within
      * the page's time range that aren't on it were deleted in Librus; with [complete] (the page
@@ -250,6 +271,7 @@ interface MessageDao {
         deleteMissing(profileId, from, items.map { it.id })
         deleteOrphanBodies(profileId)
         deleteOrphanAttachments(profileId)
+        deleteOrphanPrefetched(profileId)
     }
 
     @Query("SELECT * FROM messages WHERE profileId = :profileId ORDER BY sentAt DESC")
@@ -267,7 +289,8 @@ interface MessageDao {
         SELECT m.*,
             (SELECT MAX(b.receiversCount) FROM message_bodies b WHERE b.messageId = m.id) AS receiversCount,
             (SELECT group_concat(o.profileId) FROM messages o WHERE o.id = m.id AND o.profileId != m.profileId) AS otherProfileIds,
-            (SELECT p.markedReadAt > 0 AND m.firstSeenAt <= p.markedReadAt FROM profiles p WHERE p.id = m.profileId) AS markedRead
+            (SELECT p.markedReadAt > 0 AND m.firstSeenAt <= p.markedReadAt FROM profiles p WHERE p.id = m.profileId) AS markedRead,
+            EXISTS (SELECT 1 FROM prefetched_unread u WHERE u.profileId = m.profileId AND u.messageId = m.id) AS prefetchedUnread
         FROM messages m WHERE m.profileId = :profileId ORDER BY m.sentAt DESC
         """
     )
@@ -278,7 +301,8 @@ interface MessageDao {
         SELECT m.*,
             (SELECT MAX(b.receiversCount) FROM message_bodies b WHERE b.messageId = m.id) AS receiversCount,
             (SELECT group_concat(o.profileId) FROM messages o WHERE o.id = m.id AND o.profileId != m.profileId) AS otherProfileIds,
-            (SELECT p.markedReadAt > 0 AND m.firstSeenAt <= p.markedReadAt FROM profiles p WHERE p.id = m.profileId) AS markedRead
+            (SELECT p.markedReadAt > 0 AND m.firstSeenAt <= p.markedReadAt FROM profiles p WHERE p.id = m.profileId) AS markedRead,
+            EXISTS (SELECT 1 FROM prefetched_unread u WHERE u.profileId = m.profileId AND u.messageId = m.id) AS prefetchedUnread
         FROM messages m WHERE m.profileId = :profileId AND m.id = :id
         """
     )
@@ -287,10 +311,10 @@ interface MessageDao {
     @Query("SELECT messageId FROM message_bodies WHERE profileId = :profileId AND receiversCount IS NOT NULL")
     suspend fun idsWithReceivers(profileId: Long): List<Long>
 
-    @Query("SELECT * FROM messages WHERE profileId = :profileId AND readAt IS NULL AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = :profileId AND p.markedReadAt > 0 AND messages.firstSeenAt <= p.markedReadAt) ORDER BY sentAt DESC")
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND (readAt IS NULL OR EXISTS (SELECT 1 FROM prefetched_unread u WHERE u.profileId = messages.profileId AND u.messageId = messages.id)) AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = :profileId AND p.markedReadAt > 0 AND messages.firstSeenAt <= p.markedReadAt) ORDER BY sentAt DESC")
     fun observeUnread(profileId: Long): Flow<List<MessageEntity>>
 
-    @Query("SELECT COUNT(*) FROM messages WHERE profileId = :profileId AND readAt IS NULL AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = :profileId AND p.markedReadAt > 0 AND messages.firstSeenAt <= p.markedReadAt)")
+    @Query("SELECT COUNT(*) FROM messages WHERE profileId = :profileId AND (readAt IS NULL OR EXISTS (SELECT 1 FROM prefetched_unread u WHERE u.profileId = messages.profileId AND u.messageId = messages.id)) AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = :profileId AND p.markedReadAt > 0 AND messages.firstSeenAt <= p.markedReadAt)")
     fun observeUnreadCount(profileId: Long): Flow<Int>
 
     @Query("SELECT * FROM messages WHERE profileId = :profileId AND id = :id")
@@ -451,8 +475,10 @@ data class InboxMessage(
     val otherProfileIds: String?,
     /** Unread in Librus, but first seen before "mark everything as read" in Brulion. */
     val markedRead: Boolean = false,
+    /** Brulion fetched it while unread (Librus now says read); unread here until opened. */
+    val prefetchedUnread: Boolean = false,
 ) {
-    val unread: Boolean get() = message.readAt == null && !markedRead
+    val unread: Boolean get() = (message.readAt == null || prefetchedUnread) && !markedRead
 
     val alsoIn: List<Long> get() = otherProfileIds?.split(',')?.mapNotNull { it.trim().toLongOrNull() }.orEmpty()
     val audience: MessageAudience get() = MessageAudience.of(receiversCount, alsoIn.isNotEmpty())

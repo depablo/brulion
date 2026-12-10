@@ -283,6 +283,21 @@ data class MessageBodyEntity(
     val receiversCount: Int? = null,
 )
 
+/**
+ * A message Brulion fetched in full while it was still unread, to read its content early. Librus
+ * now counts it as read, but Brulion keeps showing it unread until it's opened on this device.
+ */
+@Entity(
+    tableName = "prefetched_unread",
+    primaryKeys = ["profileId", "messageId"],
+    foreignKeys = [ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE)],
+)
+data class PrefetchedUnreadEntity(
+    val profileId: Long,
+    val messageId: Long,
+    val fetchedAt: Long,
+)
+
 @Entity(
     tableName = "message_attachments",
     primaryKeys = ["profileId", "messageId", "id"],

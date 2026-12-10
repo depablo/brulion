@@ -162,6 +162,8 @@
     <string name="triage_for_me_empty">Nic tu nie dotyczy bezpośrednio tego konta ani klasy.</string>
     <string name="settings_triage">Ocena wiadomości</string>
     <string name="settings_triage_description">Oznacza pilne wiadomości i ogłoszenia, a filtr „Do mnie” pokazuje te, które dotyczą dziecka lub jego klasy. Działa na telefonie, nic nie jest wysyłane.</string>
+    <string name="settings_prefetch_unread">Treść nieprzeczytanych wiadomości</string>
+    <string name="settings_prefetch_unread_description">Pobiera nowe wiadomości od razu, żeby ocenić całą treść. W Librusie będą przeczytane (nadawca to zobaczy), w Brulionie zostają nieprzeczytane do otwarcia na tym telefonie.</string>
     <string name="audience_direct_short">do Ciebie</string>
     <string name="audience_few_short">do kilku osób</string>
     <string name="audience_class_short">do klasy</string>

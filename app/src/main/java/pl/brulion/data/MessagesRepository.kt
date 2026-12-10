@@ -21,6 +21,8 @@ class MessagesRepository(
 ) {
     /** Fetches the full message and stores it; Librus marks it as read. */
     suspend fun open(profileId: Long, messageId: Long) {
+        // Seen on this device, even if the fetch below fails and the stored body is shown.
+        db.messageDao().clearPrefetched(profileId, messageId)
         val json = withSession(profileId) { it.message(messageId) }
         val now = nowSeconds()
         val details = parseMessageDetails(profileId, messageId, json, now)

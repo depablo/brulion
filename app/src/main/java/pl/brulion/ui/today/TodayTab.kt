@@ -116,7 +116,7 @@ fun TodayTab(
     val urgentMessages = remember(inbox, bodies, profiles, triageEnabled, today) {
         if (!triageEnabled) return@remember emptySet()
         val bodyOf = bodies.associate { it.messageId to it.body }
-        inbox.filter { it.message.readAt == null && it.triage(profile, profiles, bodyOf[it.message.id]).urgentOn(today) }
+        inbox.filter { it.unread && it.triage(profile, profiles, bodyOf[it.message.id]).urgentOn(today) }
             .map { it.message.id }.toSet()
     }
     val urgentAnnouncements = remember(announcements, profile, triageEnabled, today) {

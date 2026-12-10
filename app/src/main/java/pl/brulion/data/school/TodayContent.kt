@@ -41,7 +41,8 @@ fun todayContent(
     nowTime: String,
 ): TodayContent = TodayContent(
     lessonDay = nextLessonDay(lessons, today, nowTime),
-    unread = messages.filter { it.readAt == null },
+    // Already the unread ones (Brulion's view: prefetched messages count as unread).
+    unread = messages,
     recentGrades = grades.filter { now - it.addedAt < RECENT_SECONDS || (it.firstSeenAt > 0 && now - it.firstSeenAt < DAY_SECONDS) }
         .sortedByDescending { it.addedAt }
         .take(MAX_GRADES),

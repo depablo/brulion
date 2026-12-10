@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import pl.brulion.data.AccountRepository
+import pl.brulion.data.Settings
 import pl.brulion.data.Diagnostics
 import pl.brulion.data.MessageSessions
 import pl.brulion.data.db.BrulionDatabase
@@ -48,6 +49,7 @@ class SyncRepository(
     private val messageSessions: MessageSessions,
     private val feed: FeedRecorder,
     private val diagnostics: Diagnostics,
+    private val settings: Settings,
 ) {
     /** Logged once per app run, to see the response shape of the sent folder without flooding the log. */
     private var sentFieldsLogged = false
@@ -209,6 +211,7 @@ class SyncRepository(
                 it.copy(firstSeenAt = stamper.stamp(it.id.toString(), backfill = it.sentAt <= sectionLastOkAt))
             }, complete = page.size < INBOX_PAGE)
             fetchReadDetails(profileId, items)
+            if (settings.prefetchUnread.value) prefetchUnread(profileId)
             syncSent(profileId)
             SectionResult.Ok(items.size, stamper.newCount)
         }
@@ -284,6 +287,27 @@ class SyncRepository(
         }
     }
 
+    /**
+     * Content of messages still unread in Librus, so triage and the list see the whole text. Librus
+     * marks them read (the sender sees that); Brulion keeps them unread until opened here. Only
+     * recent ones: old unread messages were likely left so on purpose. Best effort, newest first:
+     * the rest waits for the next sync.
+     */
+    private suspend fun prefetchUnread(profileId: Long) {
+        val dao = db.messageDao()
+        val since = nowSeconds() - PREFETCH_DAYS * 24 * 3600
+        for (message in dao.unreadInLibrus(profileId, since).take(PREFETCH_PER_SYNC)) {
+            val json = try {
+                messageSessions.withSession(profileId) { it.message(message.id) }
+            } catch (e: LibrusException) {
+                return
+            }
+            val now = nowSeconds()
+            val details = parseMessageDetails(profileId, message.id, json, now)
+            dao.savePrefetched(details.body, details.attachments, now)
+        }
+    }
+
     /** Normal grades must succeed; point and descriptive grades are optional modules. */
     private suspend fun syncGrades(session: SyncSession, profileId: Long, newStamp: Long): SectionResult {
         val parser = GradeParser(session, profileId)
@@ -330,6 +354,8 @@ class SyncRepository(
         val SOFT_REASONS = setOf(Reason.FEATURE_DISABLED, Reason.ACCESS_DENIED, Reason.NOT_FOUND)
         const val INBOX_PAGE = 50
         const val DETAILS_PER_SYNC = 15
+        const val PREFETCH_PER_SYNC = 10
+        const val PREFETCH_DAYS = 14L
         const val SENT_DETAILS_PER_SYNC = 20
     }
 }

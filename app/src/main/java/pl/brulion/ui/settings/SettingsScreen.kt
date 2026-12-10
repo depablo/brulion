@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -162,6 +163,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             RemindersSetting()
             MotivationSetting()
             TriageSetting()
+            PrefetchUnreadSetting()
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
                     onClick = {
@@ -417,6 +419,20 @@ private fun TriageSetting() {
         supportingContent = { Text(stringResource(R.string.settings_triage_description)) },
         leadingContent = { Icon(Icons.Outlined.PriorityHigh, null) },
         trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setTriageEnabled) },
+    )
+}
+
+/** Fetch unread messages during sync; see [pl.brulion.data.Settings.prefetchUnread]. */
+@Composable
+private fun PrefetchUnreadSetting() {
+    val settings = appContainer().settings
+    val enabled by settings.prefetchUnread.collectAsStateWithLifecycle()
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_prefetch_unread)) },
+        supportingContent = { Text(stringResource(R.string.settings_prefetch_unread_description)) },
+        leadingContent = { Icon(Icons.Outlined.MarkEmailUnread, null) },
+        trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setPrefetchUnread) },
     )
 }
 

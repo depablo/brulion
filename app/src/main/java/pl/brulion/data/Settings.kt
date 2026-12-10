@@ -60,6 +60,18 @@ class Settings(context: Context) {
         _triageEnabled.value = enabled
     }
 
+    private val _prefetchUnread = MutableStateFlow(prefs.getBoolean(KEY_PREFETCH_UNREAD, false))
+    /**
+     * Fetch unread messages in full during sync. Librus then counts them as read (the sender sees
+     * that), Brulion keeps them unread until opened on this device. Off by default for that reason.
+     */
+    val prefetchUnread: StateFlow<Boolean> = _prefetchUnread
+
+    fun setPrefetchUnread(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PREFETCH_UNREAD, enabled).apply()
+        _prefetchUnread.value = enabled
+    }
+
     private val _timetableWeek = MutableStateFlow(prefs.getBoolean(KEY_TIMETABLE_WEEK, false))
     val timetableWeek: StateFlow<Boolean> = _timetableWeek
 
@@ -177,6 +189,7 @@ class Settings(context: Context) {
         const val KEY_SUMMARY_OFF_MIGRATED = "summary_off_migrated"
         const val KEY_MOTIVATION = "grade_motivation"
         const val KEY_TRIAGE = "message_triage"
+        const val KEY_PREFETCH_UNREAD = "prefetch_unread"
         const val KEY_REMINDERS = "school_reminders"
         const val KEY_TIMETABLE_WEEK = "timetable_week_view"
 

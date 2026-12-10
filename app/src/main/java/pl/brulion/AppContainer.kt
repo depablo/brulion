@@ -62,7 +62,7 @@ class AppContainer(context: Context) {
     val instantNotifier = InstantNotifier(context, database, accounts, announcements, settings)
     val reminders = SchoolReminders(context, database, accounts, settings)
     val sync = SyncController(
-        SyncRepository(database, accounts, librusApi, messageSessions, feedRecorder, diagnostics),
+        SyncRepository(database, accounts, librusApi, messageSessions, feedRecorder, diagnostics, settings),
         appScope,
         diagnostics,
         onSynced = {
