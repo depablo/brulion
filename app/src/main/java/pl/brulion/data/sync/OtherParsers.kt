@@ -13,6 +13,7 @@ import pl.brulion.data.db.HomeworkEntity
 import pl.brulion.data.db.LuckyNumberEntity
 import pl.brulion.data.db.NoteEntity
 import pl.brulion.data.db.NotePolarity
+import pl.brulion.librus.array
 import pl.brulion.librus.bool
 import pl.brulion.librus.int
 import pl.brulion.librus.librusColor
@@ -191,5 +192,21 @@ internal class LuckyNumberParser(private val session: SyncSession, private val p
             date = parseLibrusDate(lucky.string("LuckyNumberDay")) ?: schoolToday(),
             number = lucky.int("LuckyNumber") ?: return null,
         )
+    }
+}
+
+/**
+ * The student's class as "6a". Librus answers `Classes` with the student's own class (as
+ * Szkolny reads it); a list is matched against the class id from `Me`, in case it sends one.
+ */
+internal class ClassNameParser(private val session: SyncSession) {
+    suspend fun parse(): String? {
+        val json = session.get("Classes")
+        val own = json.obj("Class") ?: run {
+            val id = session.get("Me").obj("Me")?.obj("Class")?.long("Id") ?: return null
+            json.array("Classes")?.objects()?.firstOrNull { it.long("Id") == id }
+        } ?: return null
+        val number = own.int("Number") ?: own.string("Number")?.trim()?.toIntOrNull() ?: return null
+        return "$number${own.string("Symbol").orEmpty().trim()}"
     }
 }

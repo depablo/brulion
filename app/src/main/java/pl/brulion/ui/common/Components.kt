@@ -22,9 +22,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import pl.brulion.R
 
 /** A titled card used to group content on the main screens. */
 @Composable
@@ -90,5 +92,13 @@ fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
 fun NewBadge(modifier: Modifier = Modifier) {
     Badge(modifier = modifier, containerColor = MaterialTheme.colorScheme.tertiary) {
         Text("nowe")
+    }
+}
+
+/** Marks a message or announcement that [pl.brulion.data.triage.Triage] found urgent. */
+@Composable
+fun UrgentBadge(modifier: Modifier = Modifier) {
+    Badge(modifier = modifier, containerColor = MaterialTheme.colorScheme.error) {
+        Text(stringResource(R.string.triage_urgent))
     }
 }

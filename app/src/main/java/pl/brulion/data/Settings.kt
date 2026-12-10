@@ -51,6 +51,15 @@ class Settings(context: Context) {
     }
 
     /** The timetable view last picked: true for the week grid, false for a single day. Remembered across launches. */
+    private val _triageEnabled = MutableStateFlow(prefs.getBoolean(KEY_TRIAGE, true))
+    /** "Pilne" marks and the "Do mnie" filter for messages and announcements. */
+    val triageEnabled: StateFlow<Boolean> = _triageEnabled
+
+    fun setTriageEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TRIAGE, enabled).apply()
+        _triageEnabled.value = enabled
+    }
+
     private val _timetableWeek = MutableStateFlow(prefs.getBoolean(KEY_TIMETABLE_WEEK, false))
     val timetableWeek: StateFlow<Boolean> = _timetableWeek
 
@@ -167,6 +176,7 @@ class Settings(context: Context) {
         const val KEY_INSTANT_SEEN = "instant_seen_feed_id"
         const val KEY_SUMMARY_OFF_MIGRATED = "summary_off_migrated"
         const val KEY_MOTIVATION = "grade_motivation"
+        const val KEY_TRIAGE = "message_triage"
         const val KEY_REMINDERS = "school_reminders"
         const val KEY_TIMETABLE_WEEK = "timetable_week_view"
 

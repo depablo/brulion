@@ -32,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
@@ -51,8 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,8 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import pl.brulion.R
-import pl.brulion.ui.common.rememberCopier
-import pl.brulion.ui.common.rememberLinkedText
 import pl.brulion.data.db.AnnouncementEntity
 import pl.brulion.data.db.AttendanceCategory
 import pl.brulion.data.db.AttendanceEntity
@@ -71,15 +70,19 @@ import pl.brulion.data.db.NotePolarity
 import pl.brulion.data.db.ProfileEntity
 import pl.brulion.data.justifications.JUSTIFIABLE_CATEGORIES
 import pl.brulion.data.matchesQuery
+import pl.brulion.data.triage.triage
 import pl.brulion.ui.common.EmptyState
 import pl.brulion.ui.common.NewBadge
 import pl.brulion.ui.common.ProfileDetailScaffold
 import pl.brulion.ui.common.SearchField
+import pl.brulion.ui.common.UrgentBadge
 import pl.brulion.ui.common.appContainer
 import pl.brulion.ui.common.formatLong
 import pl.brulion.ui.common.formatShort
 import pl.brulion.ui.common.formatTimestamp
 import pl.brulion.ui.common.isFresh
+import pl.brulion.ui.common.rememberCopier
+import pl.brulion.ui.common.rememberLinkedText
 import pl.brulion.ui.common.rememberToday
 import pl.brulion.ui.events.EventRow
 import java.time.LocalDate
@@ -105,12 +108,21 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
         var tab by rememberSaveable { mutableIntStateOf(AnnouncementTab.ALL) }
         var editWords by rememberSaveable { mutableStateOf(false) }
         var query by rememberSaveable { mutableStateOf("") }
+        var forMeOnly by rememberSaveable(profile.id) { mutableStateOf(false) }
+        val triageEnabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
+        val today = rememberToday()
         val (allVisible, hidden, important) = split ?: return@ProfileDetailScaffold
+        val verdicts = remember(allVisible, profile, triageEnabled) {
+            if (triageEnabled) allVisible.associate { it.id to it.triage(profile) } else emptyMap()
+        }
+        val filterForMe = triageEnabled && forMeOnly && tab != AnnouncementTab.HIDDEN
         if (allVisible.isEmpty() && hidden.isEmpty()) {
             EmptyState(Icons.Outlined.Campaign, stringResource(R.string.announcements_empty))
             return@ProfileDetailScaffold
         }
-        val matching = allVisible.filter { matchesQuery(query, it.subject, it.content, it.authorName) }
+        val matching = allVisible.filter {
+            (!filterForMe || verdicts[it.id]?.forMe == true) && matchesQuery(query, it.subject, it.content, it.authorName)
+        }
         val shown = if (tab == AnnouncementTab.IMPORTANT) matching.filter { it.id in important } else matching
         val shownHidden = hidden.filter { matchesQuery(query, it.announcement.subject, it.announcement.content, it.announcement.authorName) }
         val tabLabels = listOf(
@@ -128,6 +140,15 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
             }
             item(key = "search") {
                 SearchField(query = query, onQueryChange = { query = it }, placeholder = stringResource(R.string.announcements_search))
+            }
+            if (triageEnabled && tab != AnnouncementTab.HIDDEN) {
+                item(key = "forMe") {
+                    FilterChip(
+                        selected = forMeOnly,
+                        onClick = { forMeOnly = !forMeOnly },
+                        label = { Text(stringResource(R.string.triage_for_me)) },
+                    )
+                }
             }
             if (tab == AnnouncementTab.HIDDEN) {
                 if (shownHidden.isEmpty()) {
@@ -152,6 +173,7 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
                 if (shown.isEmpty()) {
                     val text = when {
                         query.isNotBlank() -> R.string.search_nothing
+                        filterForMe -> R.string.triage_for_me_empty
                         tab == AnnouncementTab.IMPORTANT -> R.string.announcements_important_empty
                         else -> R.string.search_nothing
                     }
@@ -161,7 +183,7 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
                 items(shown, key = { it.id }) { announcement ->
                     val isImportant = announcement.id in important
                     SwipeToHide(onHide = { scope.launch { announcements.hide(announcement.id) } }) {
-                        AnnouncementCard(announcement, important = isImportant) {
+                        AnnouncementCard(announcement, important = isImportant, urgent = verdicts[announcement.id]?.urgentOn(today) == true) {
                             TextButton(onClick = {
                                 scope.launch {
                                     if (isImportant) announcements.unmarkImportant(announcement.id)
@@ -249,6 +271,7 @@ private fun AnnouncementCard(
     announcement: AnnouncementEntity,
     dimmed: Boolean = false,
     important: Boolean = false,
+    urgent: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     var expanded by rememberSaveable(announcement.id) { mutableStateOf(false) }
@@ -273,6 +296,7 @@ private fun AnnouncementCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
+                if (urgent) UrgentBadge(Modifier.padding(start = 8.dp))
                 if (important) {
                     Text(stringResource(R.string.announcements_important_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }

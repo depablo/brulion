@@ -47,11 +47,14 @@ import pl.brulion.data.db.MessageAudience
 import pl.brulion.data.db.ProfileEntity
 import pl.brulion.data.db.SentMessageEntity
 import pl.brulion.data.matchesQuery
+import pl.brulion.data.triage.triage
 import pl.brulion.librus.MessageHtml
 import pl.brulion.ui.common.NameAvatar
 import pl.brulion.ui.common.SearchField
+import pl.brulion.ui.common.UrgentBadge
 import pl.brulion.ui.common.appContainer
 import pl.brulion.ui.common.formatTimestamp
+import pl.brulion.ui.common.rememberToday
 
 /** The inbox ("Odebrane") and the sent folder ("Wysłane") of the messages tab. */
 enum class MessageFolder { INBOX, SENT }
@@ -65,11 +68,23 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
     val bodies by remember(profileId) { db.messageDao().observeBodies(profileId) }.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable(profileId) { mutableStateOf("") }
     var folder by rememberSaveable(profileId) { mutableStateOf(MessageFolder.INBOX) }
+    var forMeOnly by rememberSaveable(profileId) { mutableStateOf(false) }
+    val triageEnabled by appContainer().settings.triageEnabled.collectAsStateWithLifecycle()
+    val today = rememberToday()
     val all = messages ?: return
     // Bodies are only known for messages opened or fetched in the background.
     val bodyOf = remember(bodies) { bodies.associate { it.messageId to it.body } }
-    val list = remember(all, bodyOf, query) {
-        all.filter { matchesQuery(query, it.message.senderName, it.message.subject, it.message.preview, bodyOf[it.message.id]) }
+    val profile = profiles.firstOrNull { it.id == profileId }
+    val verdicts = remember(all, bodyOf, profiles, triageEnabled) {
+        if (!triageEnabled || profile == null) emptyMap()
+        else all.associate { it.message.id to it.triage(profile, profiles, bodyOf[it.message.id]) }
+    }
+    val filterForMe = triageEnabled && forMeOnly
+    val list = remember(all, bodyOf, query, verdicts, filterForMe) {
+        all.filter {
+            (!filterForMe || verdicts[it.message.id]?.forMe == true) &&
+                matchesQuery(query, it.message.senderName, it.message.subject, it.message.preview, bodyOf[it.message.id])
+        }
     }
     val sentList = remember(sent, query) {
         sent.orEmpty().filter { matchesQuery(query, it.recipients, it.subject, it.preview) }
@@ -77,7 +92,13 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
             item(key = "folders") {
-                FolderChips(folder, onSelect = { folder = it }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                FolderChips(
+                    selected = folder,
+                    onSelect = { folder = it },
+                    forMeOnly = if (triageEnabled && folder == MessageFolder.INBOX) forMeOnly else null,
+                    onForMeOnly = { forMeOnly = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
             }
             item(key = "search") {
                 SearchField(
@@ -89,9 +110,12 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
             }
             if (folder == MessageFolder.INBOX) {
                 if (all.isEmpty()) item { EmptyLine(R.string.messages_empty) }
-                if (all.isNotEmpty() && list.isEmpty()) item { EmptyLine(R.string.search_nothing) }
+                if (all.isNotEmpty() && list.isEmpty()) {
+                    item { EmptyLine(if (filterForMe && query.isBlank()) R.string.triage_for_me_empty else R.string.search_nothing) }
+                }
                 items(list, key = { it.message.id }) { item ->
-                    MessageRow(item, profiles, Modifier.clickable { onOpen(item.message.id) })
+                    val urgent = verdicts[item.message.id]?.urgentOn(today) == true
+                    MessageRow(item, profiles, Modifier.clickable { onOpen(item.message.id) }, urgent = urgent)
                 }
             } else {
                 if (sent.isNullOrEmpty()) item { EmptyLine(R.string.messages_sent_empty) }
@@ -110,7 +134,14 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FolderChips(selected: MessageFolder, onSelect: (MessageFolder) -> Unit, modifier: Modifier = Modifier) {
+private fun FolderChips(
+    selected: MessageFolder,
+    onSelect: (MessageFolder) -> Unit,
+    /** Null hides the "Do mnie" chip. */
+    forMeOnly: Boolean?,
+    onForMeOnly: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = selected == MessageFolder.INBOX,
@@ -122,6 +153,14 @@ private fun FolderChips(selected: MessageFolder, onSelect: (MessageFolder) -> Un
             onClick = { onSelect(MessageFolder.SENT) },
             label = { Text(stringResource(R.string.messages_folder_sent)) },
         )
+        if (forMeOnly != null) {
+            Spacer(Modifier.weight(1f))
+            FilterChip(
+                selected = forMeOnly,
+                onClick = { onForMeOnly(!forMeOnly) },
+                label = { Text(stringResource(R.string.triage_for_me)) },
+            )
+        }
     }
 }
 
@@ -180,7 +219,7 @@ private fun SentRow(message: SentMessageEntity, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MessageRow(item: InboxMessage, profiles: List<ProfileEntity>, modifier: Modifier = Modifier) {
+fun MessageRow(item: InboxMessage, profiles: List<ProfileEntity>, modifier: Modifier = Modifier, urgent: Boolean = false) {
     val message = item.message
     val unread = item.unread
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
@@ -196,6 +235,7 @@ fun MessageRow(item: InboxMessage, profiles: List<ProfileEntity>, modifier: Modi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (urgent) UrgentBadge(Modifier.padding(start = 8.dp))
                 AudienceBadge(item.audience)
                 Text(
                     text = formatTimestamp(message.sentAt),

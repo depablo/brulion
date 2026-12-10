@@ -38,6 +38,9 @@ interface ProfileDao {
     @Update
     suspend fun update(profile: ProfileEntity)
 
+    @Query("UPDATE profiles SET className = :name WHERE id = :id")
+    suspend fun setClassName(id: Long, name: String)
+
     @Query("UPDATE profiles SET lastSyncAt = :time WHERE id = :id")
     suspend fun setLastSyncAt(id: Long, time: Long)
 

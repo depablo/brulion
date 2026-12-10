@@ -73,6 +73,7 @@ class SyncRepository(
             }
         }
         val results = jobs.mapValues { it.value.await() }
+        if (profile.className == null) fetchClassName(session, profileId)
 
         if (results.values.any { it is SectionResult.Ok }) {
             db.profileDao().setLastSyncAt(profileId, nowSeconds())
@@ -86,6 +87,17 @@ class SyncRepository(
             }
         }
         SyncReport(results)
+    }
+
+    /** Once per profile; message triage works without it, so a failure is only logged. */
+    private suspend fun fetchClassName(session: SyncSession, profileId: Long) {
+        try {
+            ClassNameParser(session).parse()?.let { db.profileDao().setClassName(profileId, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            diagnostics.log("class name $profileId failed", e)
+        }
     }
 
     private suspend fun syncSection(

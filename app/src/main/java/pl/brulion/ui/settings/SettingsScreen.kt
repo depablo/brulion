@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.NotificationsPaused
 import androidx.compose.material.icons.outlined.Schedule
@@ -160,6 +161,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             InstantNotificationsSetting(enabled = canNotify)
             RemindersSetting()
             MotivationSetting()
+            TriageSetting()
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
                     onClick = {
@@ -401,6 +403,20 @@ private fun MotivationSetting() {
         supportingContent = { Text(stringResource(R.string.settings_motivation_description)) },
         leadingContent = { Icon(Icons.Outlined.Favorite, null) },
         trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setMotivationEnabled) },
+    )
+}
+
+/** "Pilne" marks and the "Do mnie" filter; see [pl.brulion.data.triage.Triage]. */
+@Composable
+private fun TriageSetting() {
+    val settings = appContainer().settings
+    val enabled by settings.triageEnabled.collectAsStateWithLifecycle()
+
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.settings_triage)) },
+        supportingContent = { Text(stringResource(R.string.settings_triage_description)) },
+        leadingContent = { Icon(Icons.Outlined.PriorityHigh, null) },
+        trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setTriageEnabled) },
     )
 }
 

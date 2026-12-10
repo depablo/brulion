@@ -43,4 +43,6 @@ data class ProfileEntity(
      * marker in Brulion. Librus isn't told, so the messages stay unread there.
      */
     @ColumnInfo(defaultValue = "0") val markedReadAt: Long = 0,
+    /** The student's class, e.g. "6a", for telling which messages concern them; null until fetched. */
+    val className: String? = null,
 )
