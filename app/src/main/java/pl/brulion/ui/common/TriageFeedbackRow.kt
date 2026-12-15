@@ -1,5 +1,8 @@
 package pl.brulion.ui.common
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,45 +57,52 @@ fun TriageFeedbackRow(profileId: Long, kind: String, itemId: String, input: Tria
     val scope = rememberCoroutineScope()
     var editing by rememberSaveable(itemId) { mutableStateOf(false) }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = stringResource(R.string.triage_feedback_rules, verdictText(rules.forMe, rules.urgent)),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        val current = feedback
-        if (current == null) {
-            FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.triage_feedback_question),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = {
-                    scope.launch {
-                        feedbackStore.save(profileId, kind, itemId, input, rules.forMe, rules.urgent, comment = null, includeText = false)
-                    }
-                }) {
-                    Icon(Icons.Outlined.ThumbUp, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.triage_feedback_agree))
-                }
-                TextButton(onClick = { editing = true }) {
-                    Icon(Icons.Outlined.Edit, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.triage_feedback_correct))
-                }
-            }
-        } else {
+    // A tinted strip with a label: this is a test feature, not part of the message.
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Science, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (current.agrees) stringResource(R.string.triage_feedback_agreed)
-                    else stringResource(R.string.triage_feedback_yours, verdictText(current.forMe, current.urgent)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
+                    text = stringResource(R.string.triage_feedback_label) + " · " +
+                        stringResource(R.string.triage_feedback_rules, verdictText(rules.forMe, rules.urgent)),
+                    style = MaterialTheme.typography.labelMedium,
                 )
-                TextButton(onClick = { editing = true }) { Text(stringResource(R.string.triage_feedback_change)) }
+            }
+            val current = feedback
+            if (current == null) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.triage_feedback_question), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        scope.launch {
+                            feedbackStore.save(profileId, kind, itemId, input, rules.forMe, rules.urgent, comment = null, includeText = false)
+                        }
+                    }) {
+                        Icon(Icons.Outlined.ThumbUp, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.triage_feedback_agree))
+                    }
+                    TextButton(onClick = { editing = true }) {
+                        Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.triage_feedback_correct))
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (current.agrees) stringResource(R.string.triage_feedback_agreed)
+                        else stringResource(R.string.triage_feedback_yours, verdictText(current.forMe, current.urgent)),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { editing = true }) { Text(stringResource(R.string.triage_feedback_change)) }
+                }
             }
         }
     }

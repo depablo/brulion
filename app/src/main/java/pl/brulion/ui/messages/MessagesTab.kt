@@ -55,6 +55,7 @@ import pl.brulion.librus.MessageHtml
 import pl.brulion.ui.common.NameAvatar
 import pl.brulion.ui.common.SearchField
 import pl.brulion.ui.common.UrgentBadge
+import pl.brulion.ui.common.TriageFilterChips
 import pl.brulion.ui.common.appContainer
 import pl.brulion.ui.common.formatTimestamp
 import pl.brulion.ui.common.rememberToday
@@ -72,6 +73,7 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
     var query by rememberSaveable(profileId) { mutableStateOf("") }
     var folder by rememberSaveable(profileId) { mutableStateOf(MessageFolder.INBOX) }
     var forMeOnly by rememberSaveable(profileId) { mutableStateOf(false) }
+    var urgentOnly by rememberSaveable(profileId) { mutableStateOf(false) }
     val triageEnabled by appContainer().settings.triageEnabled.collectAsStateWithLifecycle()
     val today = rememberToday()
     val all = messages ?: return
@@ -88,9 +90,11 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
         }
     }
     val filterForMe = triageEnabled && forMeOnly
-    val list = remember(all, bodyOf, query, verdicts, filterForMe) {
+    val filterUrgent = triageEnabled && urgentOnly
+    val list = remember(all, bodyOf, query, verdicts, filterForMe, filterUrgent) {
         all.filter {
             (!filterForMe || verdicts[it.message.id]?.forMe == true) &&
+                (!filterUrgent || verdicts[it.message.id]?.urgent == true) &&
                 matchesQuery(query, it.message.senderName, it.message.subject, it.message.preview, bodyOf[it.message.id])
         }
     }
@@ -103,8 +107,6 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
                 FolderChips(
                     selected = folder,
                     onSelect = { folder = it },
-                    forMeOnly = if (triageEnabled && folder == MessageFolder.INBOX) forMeOnly else null,
-                    onForMeOnly = { forMeOnly = it },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -117,13 +119,33 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
                 )
             }
             if (folder == MessageFolder.INBOX) {
+                if (triageEnabled) {
+                    item(key = "triageFilters") {
+                        TriageFilterChips(
+                            forMeOnly = forMeOnly,
+                            onForMeOnly = { forMeOnly = it },
+                            urgentOnly = urgentOnly,
+                            onUrgentOnly = { urgentOnly = it },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 if (all.isEmpty()) item { EmptyLine(R.string.messages_empty) }
                 if (all.isNotEmpty() && list.isEmpty()) {
-                    item { EmptyLine(if (filterForMe && query.isBlank()) R.string.triage_for_me_empty else R.string.search_nothing) }
+                    val empty = when {
+                        query.isNotBlank() -> R.string.search_nothing
+                        filterUrgent -> R.string.triage_urgent_empty
+                        filterForMe -> R.string.triage_for_me_empty
+                        else -> R.string.search_nothing
+                    }
+                    item { EmptyLine(empty) }
                 }
                 items(list, key = { it.message.id }) { item ->
-                    val urgent = verdicts[item.message.id]?.urgentOn(today) == true
-                    MessageRow(item, profiles, Modifier.clickable { onOpen(item.message.id) }, urgent = urgent)
+                    val verdict = verdicts[item.message.id]
+                    val urgent = verdict?.urgentOn(today) == true
+                    // Past deadlines only show while looking for urgent ones, to check the rules.
+                    val urgentPast = filterUrgent && !urgent && verdict?.urgent == true
+                    MessageRow(item, profiles, Modifier.clickable { onOpen(item.message.id) }, urgent = urgent, urgentPast = urgentPast)
                 }
             } else {
                 if (sent.isNullOrEmpty()) item { EmptyLine(R.string.messages_sent_empty) }
@@ -145,9 +167,6 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
 private fun FolderChips(
     selected: MessageFolder,
     onSelect: (MessageFolder) -> Unit,
-    /** Null hides the "Do mnie" chip. */
-    forMeOnly: Boolean?,
-    onForMeOnly: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,14 +180,6 @@ private fun FolderChips(
             onClick = { onSelect(MessageFolder.SENT) },
             label = { Text(stringResource(R.string.messages_folder_sent)) },
         )
-        if (forMeOnly != null) {
-            Spacer(Modifier.weight(1f))
-            FilterChip(
-                selected = forMeOnly,
-                onClick = { onForMeOnly(!forMeOnly) },
-                label = { Text(stringResource(R.string.triage_for_me)) },
-            )
-        }
     }
 }
 
@@ -227,7 +238,13 @@ private fun SentRow(message: SentMessageEntity, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MessageRow(item: InboxMessage, profiles: List<ProfileEntity>, modifier: Modifier = Modifier, urgent: Boolean = false) {
+fun MessageRow(
+    item: InboxMessage,
+    profiles: List<ProfileEntity>,
+    modifier: Modifier = Modifier,
+    urgent: Boolean = false,
+    urgentPast: Boolean = false,
+) {
     val message = item.message
     val unread = item.unread
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
@@ -243,7 +260,7 @@ fun MessageRow(item: InboxMessage, profiles: List<ProfileEntity>, modifier: Modi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (urgent) UrgentBadge(Modifier.padding(start = 8.dp))
+                if (urgent || urgentPast) UrgentBadge(Modifier.padding(start = 8.dp), past = !urgent)
                 AudienceBadge(item.audience)
                 Text(
                     text = formatTimestamp(message.sentAt),

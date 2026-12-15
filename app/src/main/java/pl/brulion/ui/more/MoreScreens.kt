@@ -1,5 +1,14 @@
 package pl.brulion.ui.more
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.material3.SwipeToDismissBoxState
+import pl.brulion.ui.common.TriageFilterChips
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
 import pl.brulion.data.db.TriageFeedbackEntity
 import pl.brulion.data.triage.TriageFeedback
 import pl.brulion.data.triage.correctedBy
@@ -114,6 +123,19 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
         var editWords by rememberSaveable { mutableStateOf(false) }
         var query by rememberSaveable { mutableStateOf("") }
         var forMeOnly by rememberSaveable(profile.id) { mutableStateOf(false) }
+        var urgentOnly by rememberSaveable(profile.id) { mutableStateOf(false) }
+        val snackbar = remember { SnackbarHostState() }
+        val hiddenMessage = stringResource(R.string.announcements_hidden_snackbar)
+        val undoLabel = stringResource(R.string.undo)
+        // Hiding is easy to do by accident (a swipe while scrolling), so it can always be undone.
+        val hide: (String) -> Unit = { id ->
+            scope.launch {
+                announcements.hide(id)
+                snackbar.currentSnackbarData?.dismiss()
+                val result = snackbar.showSnackbar(hiddenMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) announcements.show(id)
+            }
+        }
         val triageEnabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
         val today = rememberToday()
         val (allVisible, hidden, important) = split ?: return@ProfileDetailScaffold
@@ -125,12 +147,15 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
             }
         }
         val filterForMe = triageEnabled && forMeOnly && tab != AnnouncementTab.HIDDEN
+        val filterUrgent = triageEnabled && urgentOnly && tab != AnnouncementTab.HIDDEN
         if (allVisible.isEmpty() && hidden.isEmpty()) {
             EmptyState(Icons.Outlined.Campaign, stringResource(R.string.announcements_empty))
             return@ProfileDetailScaffold
         }
         val matching = allVisible.filter {
-            (!filterForMe || verdicts[it.id]?.forMe == true) && matchesQuery(query, it.subject, it.content, it.authorName)
+            (!filterForMe || verdicts[it.id]?.forMe == true) &&
+                (!filterUrgent || verdicts[it.id]?.urgent == true) &&
+                matchesQuery(query, it.subject, it.content, it.authorName)
         }
         val shown = if (tab == AnnouncementTab.IMPORTANT) matching.filter { it.id in important } else matching
         val shownHidden = hidden.filter { matchesQuery(query, it.announcement.subject, it.announcement.content, it.announcement.authorName) }
@@ -139,95 +164,103 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
             stringResource(R.string.announcements_tab_count, stringResource(R.string.announcements_tab_important), important.size),
             stringResource(R.string.announcements_tab_count, stringResource(R.string.announcements_tab_hidden), hidden.size),
         )
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "tabs") {
-                SecondaryTabRow(selectedTabIndex = tab) {
-                    tabLabels.forEachIndexed { index, label ->
-                        Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label, maxLines = 1) })
-                    }
-                }
-            }
-            item(key = "search") {
-                SearchField(query = query, onQueryChange = { query = it }, placeholder = stringResource(R.string.announcements_search))
-            }
-            if (triageEnabled && tab != AnnouncementTab.HIDDEN) {
-                item(key = "forMe") {
-                    FilterChip(
-                        selected = forMeOnly,
-                        onClick = { forMeOnly = !forMeOnly },
-                        label = { Text(stringResource(R.string.triage_for_me)) },
-                    )
-                }
-            }
-            if (tab == AnnouncementTab.HIDDEN) {
-                if (shownHidden.isEmpty()) {
-                    item { Text(stringResource(if (hidden.isEmpty()) R.string.announcements_hidden_empty else R.string.search_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                items(shownHidden, key = { "h" + it.announcement.id }) { (announcement, mutedBy) ->
-                    AnnouncementCard(announcement, dimmed = true) {
-                        if (mutedBy == null) {
-                            TextButton(onClick = { scope.launch { announcements.show(announcement.id) } }) {
-                                Text(stringResource(R.string.announcements_restore))
-                            }
-                        } else {
-                            Text(
-                                stringResource(R.string.announcements_muted_by, mutedBy),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(key = "tabs") {
+                    SecondaryTabRow(selectedTabIndex = tab) {
+                        tabLabels.forEachIndexed { index, label ->
+                            Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label, maxLines = 1) })
                         }
                     }
                 }
-            } else {
-                if (shown.isEmpty()) {
-                    val text = when {
-                        query.isNotBlank() -> R.string.search_nothing
-                        filterForMe -> R.string.triage_for_me_empty
-                        tab == AnnouncementTab.IMPORTANT -> R.string.announcements_important_empty
-                        else -> R.string.search_nothing
-                    }
-                    item { Text(stringResource(text), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item(key = "search") {
+                    SearchField(query = query, onQueryChange = { query = it }, placeholder = stringResource(R.string.announcements_search))
                 }
-                // Swiping either way hides the card; the hidden tab brings it back.
-                items(shown, key = { it.id }) { announcement ->
-                    val isImportant = announcement.id in important
-                    SwipeToHide(onHide = { scope.launch { announcements.hide(announcement.id) } }) {
-                        AnnouncementCard(
-                            announcement,
-                            important = isImportant,
-                            urgent = verdicts[announcement.id]?.urgentOn(today) == true,
-                            triage = {
-                                TriageFeedbackRow(
-                                    profileId = profile.id,
-                                    kind = TriageFeedbackEntity.ANNOUNCEMENT,
-                                    itemId = announcement.id,
-                                    input = remember(announcement, profile) { announcement.triageInput(profile) },
-                                )
-                            },
-                        ) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    if (isImportant) announcements.unmarkImportant(announcement.id)
-                                    else announcements.markImportant(announcement.id)
+                if (triageEnabled && tab != AnnouncementTab.HIDDEN) {
+                    item(key = "triageFilters") {
+                        TriageFilterChips(
+                            forMeOnly = forMeOnly,
+                            onForMeOnly = { forMeOnly = it },
+                            urgentOnly = urgentOnly,
+                            onUrgentOnly = { urgentOnly = it },
+                        )
+                    }
+                }
+                if (tab == AnnouncementTab.HIDDEN) {
+                    if (shownHidden.isEmpty()) {
+                        item { Text(stringResource(if (hidden.isEmpty()) R.string.announcements_hidden_empty else R.string.search_nothing), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    items(shownHidden, key = { "h" + it.announcement.id }) { (announcement, mutedBy) ->
+                        AnnouncementCard(announcement, dimmed = true) {
+                            if (mutedBy == null) {
+                                TextButton(onClick = { scope.launch { announcements.show(announcement.id) } }) {
+                                    Text(stringResource(R.string.announcements_restore))
                                 }
-                            }) {
-                                Text(stringResource(if (isImportant) R.string.announcements_important_unmark else R.string.announcements_important_mark))
+                            } else {
+                                Text(
+                                    stringResource(R.string.announcements_muted_by, mutedBy),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            TextButton(onClick = { scope.launch { announcements.hide(announcement.id) } }) {
-                                Text(stringResource(R.string.announcements_hide))
+                        }
+                    }
+                } else {
+                    if (shown.isEmpty()) {
+                        val text = when {
+                            query.isNotBlank() -> R.string.search_nothing
+                            filterUrgent -> R.string.triage_urgent_empty
+                            filterForMe -> R.string.triage_for_me_empty
+                            tab == AnnouncementTab.IMPORTANT -> R.string.announcements_important_empty
+                            else -> R.string.search_nothing
+                        }
+                        item { Text(stringResource(text), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    // A long swipe to the left hides the card; the snackbar and the hidden tab bring it back.
+                    items(shown, key = { it.id }) { announcement ->
+                        val isImportant = announcement.id in important
+                        val verdict = verdicts[announcement.id]
+                        val urgent = verdict?.urgentOn(today) == true
+                        SwipeToHide(onHide = { hide(announcement.id) }) {
+                            AnnouncementCard(
+                                announcement,
+                                important = isImportant,
+                                urgent = urgent,
+                                urgentPast = filterUrgent && !urgent && verdict?.urgent == true,
+                                triage = {
+                                    TriageFeedbackRow(
+                                        profileId = profile.id,
+                                        kind = TriageFeedbackEntity.ANNOUNCEMENT,
+                                        itemId = announcement.id,
+                                        input = remember(announcement, profile) { announcement.triageInput(profile) },
+                                    )
+                                },
+                            ) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        if (isImportant) announcements.unmarkImportant(announcement.id)
+                                        else announcements.markImportant(announcement.id)
+                                    }
+                                }) {
+                                    Text(stringResource(if (isImportant) R.string.announcements_important_unmark else R.string.announcements_important_mark))
+                                }
+                                TextButton(onClick = { hide(announcement.id) }) {
+                                    Text(stringResource(R.string.announcements_hide))
+                                }
                             }
                         }
                     }
                 }
-            }
-            item(key = "words") {
-                TextButton(onClick = { editWords = true }) {
-                    Text(
-                        if (words.isEmpty()) stringResource(R.string.announcements_words_none)
-                        else stringResource(R.string.announcements_words, words.joinToString(", "))
-                    )
+                item(key = "words") {
+                    TextButton(onClick = { editWords = true }) {
+                        Text(
+                            if (words.isEmpty()) stringResource(R.string.announcements_words_none)
+                            else stringResource(R.string.announcements_words, words.joinToString(", "))
+                        )
+                    }
                 }
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (editWords) {
             MutedWordsDialog(words, onDismiss = { editWords = false }) {
@@ -239,28 +272,50 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
 }
 
 /**
- * Wraps a card so that a swipe in either direction hides it. The card leaves the list when the
- * database reports the change, so the swipe state needs no reset.
+ * Wraps a card so that a long swipe to the left hides it. Only one direction and more than half
+ * the width count, so a sloppy vertical scroll doesn't hide anything; the caller offers an undo.
+ * The card leaves the list when the database reports the change, so the swipe state needs no reset.
  */
+private const val HIDE_FRACTION = 0.6f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeToHide(onHide: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-        // Settling back is always allowed; any completed swipe hides the card.
-        if (value != SwipeToDismissBoxValue.Settled) onHide()
-        true
-    })
+    // The box would also dismiss on a quick flick, whatever its length; only the distance counts here.
+    val width = remember { mutableIntStateOf(0) }
+    val stateRef = remember { arrayOfNulls<SwipeToDismissBoxState>(1) }
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            val offset = stateRef[0]?.let { runCatching { it.requireOffset() }.getOrNull() } ?: 0f
+            val farEnough = width.intValue > 0 && -offset >= width.intValue * HIDE_FRACTION
+            if (value == SwipeToDismissBoxValue.EndToStart && farEnough) onHide()
+            value == SwipeToDismissBoxValue.Settled || farEnough
+        },
+        positionalThreshold = { total -> total * HIDE_FRACTION },
+    )
+    stateRef[0] = state
+    // A hidden card normally leaves the list. Still here a moment later means it was brought back
+    // (undo), and the list restored its swiped-away state: slide it back in.
+    // The slide back runs outside the effect: reaching Settled restarts the effect, which would cut it short.
+    val resetScope = rememberCoroutineScope()
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue != SwipeToDismissBoxValue.Settled) {
+            delay(1_500)
+            resetScope.launch { state.reset() }
+        }
+    }
     SwipeToDismissBox(
         state = state,
+        modifier = Modifier.onSizeChanged { width.intValue = it.width },
+        enableDismissFromStartToEnd = false,
         backgroundContent = {
-            val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
             Box(
                 Modifier
                     .fillMaxSize()
                     .clip(CardDefaults.shape)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 24.dp),
-                contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd,
+                contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(stringResource(R.string.announcements_hide), color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
@@ -293,6 +348,7 @@ private fun AnnouncementCard(
     dimmed: Boolean = false,
     important: Boolean = false,
     urgent: Boolean = false,
+    urgentPast: Boolean = false,
     triage: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
@@ -318,7 +374,7 @@ private fun AnnouncementCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (urgent) UrgentBadge(Modifier.padding(start = 8.dp))
+                if (urgent || urgentPast) UrgentBadge(Modifier.padding(start = 8.dp), past = !urgent)
                 if (important) {
                     Text(stringResource(R.string.announcements_important_badge), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
@@ -329,6 +385,7 @@ private fun AnnouncementCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (expanded) triage?.invoke()
             Text(
                 text = rememberLinkedText(announcement.content),
                 style = MaterialTheme.typography.bodyMedium,
@@ -337,7 +394,6 @@ private fun AnnouncementCard(
             )
             // Actions only once opened, so the list stays calm.
             if (expanded) {
-                triage?.invoke()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
             }
         }

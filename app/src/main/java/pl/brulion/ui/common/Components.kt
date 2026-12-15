@@ -1,5 +1,6 @@
 package pl.brulion.ui.common
 
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,10 +96,44 @@ fun NewBadge(modifier: Modifier = Modifier) {
     }
 }
 
-/** Marks a message or announcement that [pl.brulion.data.triage.Triage] found urgent. */
+/**
+ * Marks a message or announcement that [pl.brulion.data.triage.Triage] found urgent. [past] is the
+ * muted form for one whose deadline has gone by, shown only while filtering for urgent ones.
+ */
 @Composable
-fun UrgentBadge(modifier: Modifier = Modifier) {
-    Badge(modifier = modifier, containerColor = MaterialTheme.colorScheme.error) {
-        Text(stringResource(R.string.triage_urgent))
+fun UrgentBadge(modifier: Modifier = Modifier, past: Boolean = false) {
+    if (past) {
+        Badge(
+            modifier = modifier,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) { Text(stringResource(R.string.triage_urgent_past)) }
+    } else {
+        Badge(modifier = modifier, containerColor = MaterialTheme.colorScheme.error) {
+            Text(stringResource(R.string.triage_urgent))
+        }
+    }
+}
+
+/** The "Do mnie" and "Pilne" filters above messages and announcements. */
+@Composable
+fun TriageFilterChips(
+    forMeOnly: Boolean,
+    onForMeOnly: (Boolean) -> Unit,
+    urgentOnly: Boolean,
+    onUrgentOnly: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = forMeOnly,
+            onClick = { onForMeOnly(!forMeOnly) },
+            label = { Text(stringResource(R.string.triage_for_me)) },
+        )
+        FilterChip(
+            selected = urgentOnly,
+            onClick = { onUrgentOnly(!urgentOnly) },
+            label = { Text(stringResource(R.string.triage_urgent_filter)) },
+        )
     }
 }

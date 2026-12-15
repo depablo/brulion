@@ -167,6 +167,17 @@ fun MessageScreen(viewModel: MessageViewModel, onBack: () -> Unit, onReply: () -
                     }
                 }
             }
+            val profile = profiles.firstOrNull { it.id == viewModel.profileId }
+            if (profile != null) {
+                val text = body?.body
+                val input = remember(item, text, profile, profiles) { item.triageInput(profile, profiles, text) }
+                TriageFeedbackRow(
+                    profileId = profile.id,
+                    kind = TriageFeedbackEntity.MESSAGE,
+                    itemId = current.id.toString(),
+                    input = input,
+                )
+            }
             HorizontalDivider()
             viewModel.error?.let { error ->
                 Column {
@@ -190,18 +201,6 @@ fun MessageScreen(viewModel: MessageViewModel, onBack: () -> Unit, onReply: () -
                     text = body?.body?.let { rememberMessageText(it) } ?: rememberLinkedText(MessageHtml.toPlainText(current.preview)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (body == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            val profile = profiles.firstOrNull { it.id == viewModel.profileId }
-            if (profile != null) {
-                val text = body?.body
-                val input = remember(item, text, profile, profiles) { item.triageInput(profile, profiles, text) }
-                TriageFeedbackRow(
-                    profileId = profile.id,
-                    kind = TriageFeedbackEntity.MESSAGE,
-                    itemId = current.id.toString(),
-                    input = input,
-                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             if (attachments.isNotEmpty()) {
