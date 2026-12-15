@@ -23,6 +23,21 @@ import java.time.format.DateTimeFormatter
  * leaves the phone unless the user sends the report from their mail app.
  */
 class Diagnostics(private val context: Context) {
+    /** Extra content for the report, such as the user's feedback on message triage. */
+    interface Section {
+        /** Text for the report, or null when there's nothing to add. */
+        suspend fun reportText(): String?
+
+        /** Called once the report built from [reportText] was handed to the mail app. */
+        suspend fun reported()
+    }
+
+    private val sections = mutableListOf<Section>()
+
+    fun addSection(section: Section) {
+        sections += section
+    }
+
     private val crashFile get() = File(context.filesDir, "last_crash.txt")
     /** A crash already offered for sending; still attached to reports for a while. */
     private val sentCrashFile get() = File(context.filesDir, "last_crash_sent.txt")
@@ -75,9 +90,9 @@ class Diagnostics(private val context: Context) {
      * Suspends: writing the report and looking up mail apps are file and package-manager calls,
      * so they run off the main thread. Starting the activity and the toast stay on the caller's thread.
      */
-    suspend fun send(reason: String) {
+    suspend fun send(reason: String, includeLog: Boolean = true) {
         val (send, mailIntents) = try {
-            withContext(Dispatchers.IO) { prepareReport(reason) }
+            withContext(Dispatchers.IO) { prepareReport(reason, includeLog) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -102,6 +117,7 @@ class Diagnostics(private val context: Context) {
         }
         // Whether the mail actually goes out is unknown; keep the crash for the next report too.
         withContext(Dispatchers.IO) {
+            sections.forEach { runCatching { it.reported() } }
             if (crashFile.isFile) {
                 sentCrashFile.delete()
                 crashFile.renameTo(sentCrashFile)
@@ -110,10 +126,12 @@ class Diagnostics(private val context: Context) {
     }
 
     /** The report as a shared file, and the mail intent for each mail app that can take it. */
-    private fun prepareReport(reason: String): Pair<Intent, List<Intent>> {
-        val crash = crashFile.takeIf { it.isFile }
+    private suspend fun prepareReport(reason: String, includeLog: Boolean): Pair<Intent, List<Intent>> {
+        val crash = if (!includeLog) null else crashFile.takeIf { it.isFile }
             ?: sentCrashFile.takeIf { it.isFile && System.currentTimeMillis() - it.lastModified() < SENT_CRASH_KEPT_MS }
-        val text = crash?.let { it.readText() + "\n\n" + report(reason) } ?: report(reason)
+        val extra = sections.mapNotNull { runCatching { it.reportText() }.getOrNull() }
+        val main = report(reason, extra, includeLog)
+        val text = crash?.let { it.readText() + "\n\n" + main } ?: main
         val dir = File(context.cacheDir, "diagnostics").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "brulion-diagnostyka-${LocalDateTime.now().format(FileStamp)}.txt").apply { writeText(text) }
@@ -131,14 +149,20 @@ class Diagnostics(private val context: Context) {
         return send to mailIntents
     }
 
-    private fun report(reason: String): String = buildString {
+    private fun report(reason: String, extra: List<String> = emptyList(), includeLog: Boolean = true): String = buildString {
         appendLine("Brulion ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}${if (BuildConfig.DEBUG) ", debug" else ""})")
         appendLine("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("Czas: ${LocalDateTime.now().format(Stamp)}")
         appendLine("Powód: $reason")
-        appendLine()
-        appendLine("Ostatnie zdarzenia:")
-        synchronized(lines) { lines.forEach { appendLine(it) } }
+        extra.forEach {
+            appendLine()
+            append(it.trimEnd()).appendLine()
+        }
+        if (includeLog) {
+            appendLine()
+            appendLine("Ostatnie zdarzenia:")
+            synchronized(lines) { lines.forEach { appendLine(it) } }
+        }
     }
 
     private fun stackTrace(error: Throwable): String =

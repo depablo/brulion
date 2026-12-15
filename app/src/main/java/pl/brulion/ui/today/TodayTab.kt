@@ -1,5 +1,8 @@
 package pl.brulion.ui.today
 
+import pl.brulion.data.db.TriageFeedbackEntity
+import pl.brulion.data.triage.TriageFeedback
+import pl.brulion.data.triage.correctedBy
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,15 +116,20 @@ fun TodayTab(
     val triageEnabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
     val inbox by remember(profileId) { db.messageDao().observeInbox(profileId) }.collectAsStateWithLifecycle(emptyList())
     val bodies by remember(profileId) { db.messageDao().observeBodies(profileId) }.collectAsStateWithLifecycle(emptyList())
-    val urgentMessages = remember(inbox, bodies, profiles, triageEnabled, today) {
+    val feedback by remember(profileId) { container.triageFeedback.observe(profileId) }.collectAsStateWithLifecycle(emptyMap())
+    val urgentMessages = remember(inbox, bodies, profiles, triageEnabled, today, feedback) {
         if (!triageEnabled) return@remember emptySet()
         val bodyOf = bodies.associate { it.messageId to it.body }
-        inbox.filter { it.unread && it.triage(profile, profiles, bodyOf[it.message.id]).urgentOn(today) }
-            .map { it.message.id }.toSet()
+        inbox.filter {
+            val corrected = feedback[TriageFeedback.key(TriageFeedbackEntity.MESSAGE, it.message.id.toString())]
+            it.unread && it.triage(profile, profiles, bodyOf[it.message.id]).correctedBy(corrected).urgentOn(today)
+        }.map { it.message.id }.toSet()
     }
-    val urgentAnnouncements = remember(announcements, profile, triageEnabled, today) {
+    val urgentAnnouncements = remember(announcements, profile, triageEnabled, today, feedback) {
         if (!triageEnabled) emptySet()
-        else announcements.filter { it.triage(profile).urgentOn(today) }.map { it.id }.toSet()
+        else announcements.filter {
+            it.triage(profile).correctedBy(feedback[TriageFeedback.key(TriageFeedbackEntity.ANNOUNCEMENT, it.id)]).urgentOn(today)
+        }.map { it.id }.toSet()
     }
 
     val content = todayContent(

@@ -13,6 +13,9 @@ import java.time.ZoneId
  */
 object Triage {
 
+    /** Bumped whenever the rules change, so feedback can be matched to the rules that judged it. */
+    const val RULES_VERSION = 1
+
     data class Input(
         val subject: String,
         /** Plain text; for unread messages only the list preview is known. */
@@ -29,6 +32,8 @@ object Triage {
         /** E.g. "6a"; null when not known. */
         val className: String?,
         val announcement: Boolean,
+        /** Only the list preview was judged, not the whole text. */
+        val previewOnly: Boolean = false,
     )
 
     data class Verdict(
@@ -60,6 +65,64 @@ object Triage {
         return Verdict(forMe, until != null, until)
     }
 
+    /**
+     * What the rules saw, for feedback reports: the verdict, the signals that were set and the
+     * words the patterns matched. No names or text: the child's name shows as "[imię]".
+     */
+    data class Explanation(val verdict: Verdict, val signals: String, val matches: List<String>)
+
+    fun explain(input: Input, zone: ZoneId = ZoneId.systemDefault()): Explanation {
+        val s = Signals.of(input, zone)
+        val facts = buildList {
+            add("odbiorców=${input.receiversCount ?: "?"}")
+            if (input.reachedOtherChild) add("reachedOtherChild")
+            if (input.automatic) add("automatic")
+            if (input.announcement) add("announcement")
+            if (input.previewOnly) add("previewOnly")
+            add("klasa=${input.className ?: "?"}")
+            add("długość=${ownPart(input.text).length}")
+        }
+        return Explanation(classify(input, zone), (facts + s.describe()).joinToString(" "), matches(input))
+    }
+
+    /** Fragments the patterns matched, labelled; the child's and other children's names are masked. */
+    internal fun matches(input: Input): List<String> {
+        val own = ownPart(input.text)
+        val low = (input.subject + "\n" + own).lowercase()
+        val out = mutableListOf<String>()
+        fun add(label: String, regex: Regex, text: String = low) {
+            // Patterns often match a stem ("jutr"); the report shows the whole word.
+            regex.findAll(text).map { m ->
+                var end = m.range.last + 1
+                while (end < text.length && text[end].isLetterOrDigit()) end++
+                text.substring(m.range.first, end).trim()
+            }.distinct().take(3).forEach { out += "$label: \"$it\"" }
+        }
+        if (childNamePattern(input.childFirstName)?.containsMatchIn(low) == true) out += "imię: [imię]"
+        if (OTHER_CHILD.containsMatchIn(own)) out += "inne dziecko: \"[imię] ma do\""
+        add("liceum", LYCEUM)
+        add("liceum", LYCEUM_CASED, input.subject + "\n" + own)
+        add("zakres klas", RANGE)
+        add("zakres klas", FROM)
+        add("zakres klas", SINGLE)
+        add("prośba", REQUEST)
+        add("zgoda", CONSENT)
+        add("pieniądze", MONEY)
+        add("odwołanie", CANCEL)
+        add("termin", DEADLINE)
+        add("pilne w temacie", URGENT_SUBJECT, input.subject.lowercase())
+        add("pilne w treści", URGENT_BODY, own.lowercase())
+        add("data", TODAY)
+        add("data", TOMORROW)
+        add("data", DAY_AFTER)
+        add("data", WEEKDAY)
+        add("data", DAY_MONTH_NAME)
+        add("data", DAY_MONTH_DOT)
+        add("data", ISO_DATE)
+        add("data", DAY_MONTH_ROMAN)
+        return out
+    }
+
     /** The signals the rules look at; internal for tests. */
     internal class Signals private constructor(
         val rcPersonal: Boolean,
@@ -80,6 +143,27 @@ object Triage {
         val thanksOnly: Boolean,
         val rejected: Boolean,
     ) {
+        /** The signals that are set, as short names. */
+        fun describe(): List<String> = buildList {
+            if (rcPersonal) add("rcPersonal")
+            if (rcFew) add("rcFew")
+            if (rcClass) add("rcClass")
+            if (broadAudience) add("broadAudience")
+            if (personal) add("personal")
+            if (autoAboutChild) add("autoAboutChild")
+            if (childNamed) add("childNamed")
+            if (classNamed) add("classNamed")
+            if (gradeIn) add("gradeIn")
+            if (notMine) add("notMine")
+            if (nearestDay != NO_DAY) add("nearestDay=$nearestDay")
+            if (nearAction) add("nearAction")
+            if (personalWaiting) add("personalWaiting")
+            if (personalNear) add("personalNear")
+            if (urgentWord) add("urgentWord")
+            if (thanksOnly) add("thanksOnly")
+            if (rejected) add("rejected")
+        }
+
         companion object {
             fun of(input: Input, zone: ZoneId): Signals {
                 val own = ownPart(input.text)

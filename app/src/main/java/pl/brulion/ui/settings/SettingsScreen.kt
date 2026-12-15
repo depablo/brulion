@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -420,6 +421,17 @@ private fun TriageSetting() {
         leadingContent = { Icon(Icons.Outlined.PriorityHigh, null) },
         trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setTriageEnabled) },
     )
+    val container = appContainer()
+    val unreported by container.triageFeedback.unreportedCount.collectAsStateWithLifecycle(0)
+    val scope = rememberCoroutineScope()
+    if (unreported > 0) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_triage_feedback)) },
+            supportingContent = { Text(stringResource(R.string.settings_triage_feedback_description, unreported)) },
+            leadingContent = { Icon(Icons.AutoMirrored.Outlined.Send, null) },
+            modifier = Modifier.clickable { scope.launch { container.diagnostics.send("Ocena wiadomości", includeLog = false) } },
+        )
+    }
 }
 
 /** Fetch unread messages during sync; see [pl.brulion.data.Settings.prefetchUnread]. */

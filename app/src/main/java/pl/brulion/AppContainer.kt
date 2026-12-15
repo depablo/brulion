@@ -12,6 +12,7 @@ import pl.brulion.data.AccountRepository
 import pl.brulion.data.Announcements
 import pl.brulion.data.CurrentProfile
 import pl.brulion.data.Diagnostics
+import pl.brulion.data.triage.TriageFeedback
 import pl.brulion.data.Downloads
 import pl.brulion.data.MessageSessions
 import pl.brulion.data.MessagesRepository
@@ -51,6 +52,7 @@ class AppContainer(context: Context) {
     )
     private val http = LibrusHttp(debug = BuildConfig.DEBUG, onRequest = diagnostics::log)
     val database = BrulionDatabase.create(context)
+    val triageFeedback = TriageFeedback(database).also(diagnostics::addSection)
     val librusApi = LibrusApi(http)
     val accounts = AccountRepository(database, PortalAuth(http), librusApi, context.filesDir)
     private val messageSessions = MessageSessions(accounts, librusApi, LibrusMessages(http))

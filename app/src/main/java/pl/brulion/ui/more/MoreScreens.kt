@@ -1,5 +1,10 @@
 package pl.brulion.ui.more
 
+import pl.brulion.data.db.TriageFeedbackEntity
+import pl.brulion.data.triage.TriageFeedback
+import pl.brulion.data.triage.correctedBy
+import pl.brulion.data.triage.triageInput
+import pl.brulion.ui.common.TriageFeedbackRow
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -112,8 +117,12 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
         val triageEnabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
         val today = rememberToday()
         val (allVisible, hidden, important) = split ?: return@ProfileDetailScaffold
-        val verdicts = remember(allVisible, profile, triageEnabled) {
-            if (triageEnabled) allVisible.associate { it.id to it.triage(profile) } else emptyMap()
+        val feedback by remember(profile.id) { container.triageFeedback.observe(profile.id) }.collectAsStateWithLifecycle(emptyMap())
+        val verdicts = remember(allVisible, profile, triageEnabled, feedback) {
+            if (!triageEnabled) emptyMap()
+            else allVisible.associate {
+                it.id to it.triage(profile).correctedBy(feedback[TriageFeedback.key(TriageFeedbackEntity.ANNOUNCEMENT, it.id)])
+            }
         }
         val filterForMe = triageEnabled && forMeOnly && tab != AnnouncementTab.HIDDEN
         if (allVisible.isEmpty() && hidden.isEmpty()) {
@@ -183,7 +192,19 @@ fun AnnouncementsScreen(onBack: () -> Unit) {
                 items(shown, key = { it.id }) { announcement ->
                     val isImportant = announcement.id in important
                     SwipeToHide(onHide = { scope.launch { announcements.hide(announcement.id) } }) {
-                        AnnouncementCard(announcement, important = isImportant, urgent = verdicts[announcement.id]?.urgentOn(today) == true) {
+                        AnnouncementCard(
+                            announcement,
+                            important = isImportant,
+                            urgent = verdicts[announcement.id]?.urgentOn(today) == true,
+                            triage = {
+                                TriageFeedbackRow(
+                                    profileId = profile.id,
+                                    kind = TriageFeedbackEntity.ANNOUNCEMENT,
+                                    itemId = announcement.id,
+                                    input = remember(announcement, profile) { announcement.triageInput(profile) },
+                                )
+                            },
+                        ) {
                             TextButton(onClick = {
                                 scope.launch {
                                     if (isImportant) announcements.unmarkImportant(announcement.id)
@@ -272,6 +293,7 @@ private fun AnnouncementCard(
     dimmed: Boolean = false,
     important: Boolean = false,
     urgent: Boolean = false,
+    triage: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     var expanded by rememberSaveable(announcement.id) { mutableStateOf(false) }
@@ -315,6 +337,7 @@ private fun AnnouncementCard(
             )
             // Actions only once opened, so the list stays calm.
             if (expanded) {
+                triage?.invoke()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
             }
         }

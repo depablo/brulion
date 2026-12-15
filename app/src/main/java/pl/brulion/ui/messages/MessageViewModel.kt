@@ -25,8 +25,8 @@ class MessageViewModel(
     db: BrulionDatabase,
     private val repository: MessagesRepository,
     private val downloadsFolder: Downloads,
-    private val profileId: Long,
-    private val messageId: Long,
+    val profileId: Long,
+    val messageId: Long,
 ) : ViewModel() {
 
     sealed interface Download {

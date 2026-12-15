@@ -1,5 +1,8 @@
 package pl.brulion.ui.messages
 
+import pl.brulion.data.db.TriageFeedbackEntity
+import pl.brulion.data.triage.TriageFeedback
+import pl.brulion.data.triage.correctedBy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,9 +78,14 @@ fun MessagesTab(profileId: Long, onOpen: (messageId: Long) -> Unit, onOpenSent: 
     // Bodies are only known for messages opened or fetched in the background.
     val bodyOf = remember(bodies) { bodies.associate { it.messageId to it.body } }
     val profile = profiles.firstOrNull { it.id == profileId }
-    val verdicts = remember(all, bodyOf, profiles, triageEnabled) {
+    val feedbackStore = appContainer().triageFeedback
+    val feedback by remember(profileId) { feedbackStore.observe(profileId) }.collectAsStateWithLifecycle(emptyMap())
+    val verdicts = remember(all, bodyOf, profiles, triageEnabled, feedback) {
         if (!triageEnabled || profile == null) emptyMap()
-        else all.associate { it.message.id to it.triage(profile, profiles, bodyOf[it.message.id]) }
+        else all.associate {
+            val corrected = feedback[TriageFeedback.key(TriageFeedbackEntity.MESSAGE, it.message.id.toString())]
+            it.message.id to it.triage(profile, profiles, bodyOf[it.message.id]).correctedBy(corrected)
+        }
     }
     val filterForMe = triageEnabled && forMeOnly
     val list = remember(all, bodyOf, query, verdicts, filterForMe) {

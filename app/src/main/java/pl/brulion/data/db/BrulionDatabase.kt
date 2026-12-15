@@ -36,8 +36,9 @@ import pl.brulion.data.sync.SyncSection
         PtMeetingEntity::class,
         ChildOrderEntity::class,
         PrefetchedUnreadEntity::class,
+        TriageFeedbackEntity::class,
     ],
-    version = 21,
+    version = 22,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = BrulionDatabase.DropSynergiaLogin::class),
         AutoMigration(from = 2, to = 3),
@@ -59,6 +60,7 @@ import pl.brulion.data.sync.SyncSection
         AutoMigration(from = 18, to = 19),
         AutoMigration(from = 19, to = 20),
         AutoMigration(from = 20, to = 21),
+        AutoMigration(from = 21, to = 22),
     ],
 )
 @TypeConverters(Converters::class)
@@ -83,6 +85,7 @@ abstract class BrulionDatabase : RoomDatabase() {
     abstract fun teacherAbsenceDao(): TeacherAbsenceDao
     abstract fun ptMeetingDao(): PtMeetingDao
     abstract fun childOrderDao(): ChildOrderDao
+    abstract fun triageFeedbackDao(): TriageFeedbackDao
 
     /** Direct Synergia login was dropped: Librus rejects the password grant (unsupported_grant_type). */
     @DeleteColumn(tableName = "accounts", columnName = "type")

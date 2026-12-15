@@ -71,6 +71,9 @@ import pl.brulion.data.Downloads
 import pl.brulion.librus.MessageHtml
 import pl.brulion.ui.common.NameAvatar
 import pl.brulion.ui.common.ReportButton
+import pl.brulion.ui.common.TriageFeedbackRow
+import pl.brulion.data.db.TriageFeedbackEntity
+import pl.brulion.data.triage.triageInput
 import pl.brulion.ui.common.appContainer
 import pl.brulion.ui.common.epochToLocal
 import java.io.File
@@ -187,6 +190,18 @@ fun MessageScreen(viewModel: MessageViewModel, onBack: () -> Unit, onReply: () -
                     text = body?.body?.let { rememberMessageText(it) } ?: rememberLinkedText(MessageHtml.toPlainText(current.preview)),
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (body == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            val profile = profiles.firstOrNull { it.id == viewModel.profileId }
+            if (profile != null) {
+                val text = body?.body
+                val input = remember(item, text, profile, profiles) { item.triageInput(profile, profiles, text) }
+                TriageFeedbackRow(
+                    profileId = profile.id,
+                    kind = TriageFeedbackEntity.MESSAGE,
+                    itemId = current.id.toString(),
+                    input = input,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             if (attachments.isNotEmpty()) {
