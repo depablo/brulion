@@ -45,7 +45,8 @@ import pl.brulion.data.triage.Triage
 fun TriageFeedbackRow(profileId: Long, kind: String, itemId: String, input: Triage.Input, modifier: Modifier = Modifier) {
     val container = appContainer()
     val enabled by container.settings.triageEnabled.collectAsStateWithLifecycle()
-    if (!enabled) return
+    val rating by container.settings.triageFeedback.collectAsStateWithLifecycle()
+    if (!enabled || !rating) return
     val feedbackStore = container.triageFeedback
     val feedback by remember(profileId, kind, itemId) { feedbackStore.observeOne(profileId, kind, itemId) }
         .collectAsStateWithLifecycle(null)

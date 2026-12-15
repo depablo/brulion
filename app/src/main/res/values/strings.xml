@@ -180,6 +180,8 @@
     <string name="triage_feedback_include_text">Dołącz treść do raportu</string>
     <string name="triage_feedback_include_text_description">Najbardziej pomaga poprawić reguły, ale treść może zawierać imiona i inne dane. Bez tego raport zawiera tylko sygnały i dopasowane słowa.</string>
     <string name="triage_feedback_remove">Usuń ocenę</string>
+    <string name="settings_triage_rating">Oceniaj klasyfikację</string>
+    <string name="settings_triage_rating_description">Pod wiadomością i ogłoszeniem pojawia się „Zgadza się? Tak / Popraw”. Twoja poprawka działa od razu, a oceny trafiają do raportu diagnostyki, który sam wysyłasz.</string>
     <string name="settings_triage_feedback">Wyślij oceny wiadomości</string>
     <string name="settings_triage_feedback_description">Do wysłania: %1$d. Raport zawiera werdykty, sygnały i dopasowane słowa, treść tylko tam, gdzie ją dołączono.</string>
     <string name="settings_prefetch_unread">Treść nieprzeczytanych wiadomości</string>

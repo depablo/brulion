@@ -60,6 +60,15 @@ class Settings(context: Context) {
         _triageEnabled.value = enabled
     }
 
+    private val _triageFeedback = MutableStateFlow(prefs.getBoolean(KEY_TRIAGE_FEEDBACK, false))
+    /** The "Zgadza się? Tak / Popraw" row under messages and announcements; off by default. */
+    val triageFeedback: StateFlow<Boolean> = _triageFeedback
+
+    fun setTriageFeedback(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TRIAGE_FEEDBACK, enabled).apply()
+        _triageFeedback.value = enabled
+    }
+
     private val _prefetchUnread = MutableStateFlow(prefs.getBoolean(KEY_PREFETCH_UNREAD, false))
     /**
      * Fetch unread messages in full during sync. Librus then counts them as read (the sender sees
@@ -189,6 +198,7 @@ class Settings(context: Context) {
         const val KEY_SUMMARY_OFF_MIGRATED = "summary_off_migrated"
         const val KEY_MOTIVATION = "grade_motivation"
         const val KEY_TRIAGE = "message_triage"
+        const val KEY_TRIAGE_FEEDBACK = "triage_feedback"
         const val KEY_PREFETCH_UNREAD = "prefetch_unread"
         const val KEY_REMINDERS = "school_reminders"
         const val KEY_TIMETABLE_WEEK = "timetable_week_view"

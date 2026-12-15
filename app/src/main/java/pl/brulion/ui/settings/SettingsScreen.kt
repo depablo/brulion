@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
@@ -421,6 +422,15 @@ private fun TriageSetting() {
         leadingContent = { Icon(Icons.Outlined.PriorityHigh, null) },
         trailingContent = { Switch(checked = enabled, onCheckedChange = settings::setTriageEnabled) },
     )
+    val rating by settings.triageFeedback.collectAsStateWithLifecycle()
+    if (enabled) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.settings_triage_rating)) },
+            supportingContent = { Text(stringResource(R.string.settings_triage_rating_description)) },
+            leadingContent = { Icon(Icons.Outlined.ThumbUp, null) },
+            trailingContent = { Switch(checked = rating, onCheckedChange = settings::setTriageFeedback) },
+        )
+    }
     val container = appContainer()
     val unreported by container.triageFeedback.unreportedCount.collectAsStateWithLifecycle(0)
     val scope = rememberCoroutineScope()
