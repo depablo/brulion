@@ -169,7 +169,7 @@ class Diagnostics(private val context: Context) {
         StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString().lines().take(40).joinToString("\n")
 
     companion object {
-        const val EMAIL = "brulion1234@proton.me"
+        const val EMAIL = "brulion@bonsaponsi.com"
         private const val MAX_LINES = 300
         private const val MAX_FILE_BYTES = 256 * 1024L
         private const val SENT_CRASH_KEPT_MS = 7 * 24 * 60 * 60 * 1000L
